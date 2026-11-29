@@ -31,6 +31,13 @@ class Store(ctx: Context) {
         get() = p.getString("wa_cc", "91")!!
         set(v) = p.edit().putString("wa_cc", v).apply()
 
+    var waImage: String
+        get() = p.getString("wa_img", "")!!
+        set(v) = p.edit().putString("wa_img", v).apply()
+    var waImageMime: String
+        get() = p.getString("wa_img_mime", "image/*")!!
+        set(v) = p.edit().putString("wa_img_mime", v).apply()
+
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     fun key(n: String): String = n.filter { it.isDigit() }.takeLast(10)
 

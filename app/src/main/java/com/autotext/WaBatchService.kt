@@ -3,6 +3,8 @@ package com.autotext
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.*
@@ -67,27 +69,42 @@ class WaBatchService : AccessibilityService() {
 
     private suspend fun sendTo(c: Contact, s: Store): Boolean {
         val num = ContactsRepo.normalize(c.number, s.countryCode)
-        val uri = Uri.parse("https://wa.me/$num?text=" + Uri.encode(s.waMsg))
+        val img = s.waImage.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it) }
         var launched = false
         for (pkg in PACKAGES) {
             try {
-                startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val intent = if (img != null) {
+                    // Image + caption straight into this contact's chat.
+                    val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", img)
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = s.waImageMime
+                        putExtra(Intent.EXTRA_STREAM, u)
+                        if (s.waMsg.isNotBlank()) putExtra(Intent.EXTRA_TEXT, s.waMsg)
+                        putExtra("jid", "$num@s.whatsapp.net")
+                        clipData = android.content.ClipData.newRawUri("", u)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$num?text=" + Uri.encode(s.waMsg)))
+                }
+                startActivity(intent.setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 launched = true; break
             } catch (e: Exception) { /* try next package */ }
         }
         if (!launched) { s.log("WhatsApp not installed"); return false }
-        delay(2000)
+        delay(if (img != null) 3000 else 2000)
         val deadline = System.currentTimeMillis() + 15_000
         while (System.currentTimeMillis() < deadline) {
             val btn = findSend()
             if (btn != null) {
                 delay(800) // let the chat finish loading
-                if (clickNode(btn)) { delay(1500); return true }
+                if (clickNode(btn)) { delay(if (img != null) 4000 else 1500); return true }
             }
             delay(600)
         }
         performGlobalAction(GLOBAL_ACTION_BACK) // closes the "invalid number" dialog / chat
         delay(500)
+        if (img != null) { performGlobalAction(GLOBAL_ACTION_BACK); delay(500) }
         return false
     }
 

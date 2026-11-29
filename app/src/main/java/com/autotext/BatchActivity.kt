@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.widget.*
+import java.io.File
 
 class BatchActivity : Activity() {
     private lateinit var store: Store
@@ -16,6 +17,7 @@ class BatchActivity : Activity() {
     private lateinit var msg: EditText
     private lateinit var batch: EditText
     private lateinit var cc: EditText
+    private lateinit var imgStatus: TextView
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -23,13 +25,24 @@ class BatchActivity : Activity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
 
-        root.addView(TextView(this).apply { text = "WhatsApp message (sent to the next contacts in your list):" })
+        root.addView(TextView(this).apply { text = "WhatsApp message / image caption (sent to the next contacts in your list):" })
         msg = EditText(this).apply {
             setText(store.waMsg)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 4; gravity = Gravity.TOP
         }
         root.addView(msg)
+        imgStatus = TextView(this)
+        root.addView(imgStatus)
+        root.addView(button("Attach image") {
+            save()
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+            }, 7)
+        })
+        root.addView(button("Remove image") {
+            File(store.waImage).delete(); store.waImage = ""; refresh()
+        })
         root.addView(TextView(this).apply { text = "Contacts per batch:" })
         batch = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(store.waBatch.toString()) }
         root.addView(batch)
@@ -54,6 +67,24 @@ class BatchActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req != 7 || res != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            val mime = contentResolver.getType(uri) ?: "image/jpeg"
+            val ext = when { mime.contains("png") -> "png"; mime.contains("webp") -> "webp"; else -> "jpg" }
+            val dir = File(filesDir, "shared").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val f = File(dir, "wa_image.$ext")
+            contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            store.waImage = f.absolutePath; store.waImageMime = mime
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not read image: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+        refresh()
+    }
+
     private fun button(t: String, f: () -> Unit) = Button(this).apply { text = t; setOnClickListener { f() } }
 
     private fun save() {
@@ -69,7 +100,7 @@ class BatchActivity : Activity() {
             checkSelfPermission(Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED ->
                 Toast.makeText(this, "Allow contacts first", Toast.LENGTH_LONG).show()
             svc == null -> Toast.makeText(this, "Turn on the accessibility service first", Toast.LENGTH_LONG).show()
-            store.waMsg.isBlank() -> Toast.makeText(this, "Type a message first", Toast.LENGTH_LONG).show()
+            store.waMsg.isBlank() && store.waImage.isEmpty() -> Toast.makeText(this, "Type a message or attach an image first", Toast.LENGTH_LONG).show()
             else -> {
                 Toast.makeText(this, "Starting - keep the phone unlocked", Toast.LENGTH_LONG).show()
                 svc.startBatch()
@@ -88,6 +119,7 @@ class BatchActivity : Activity() {
             val n = minOf(store.waBatch, list.size)
             "next: " + (0 until n).joinToString(", ") { list[(from + it) % list.size].name.ifBlank { "?" } }
         }
+        imgStatus.text = if (store.waImage.isNotEmpty()) "Image attached (message is used as its caption)" else "No image attached"
         status.text = "Accessibility service: " + (if (WaBatchService.instance != null) "ON" else "OFF") +
                 "\nContacts: ${list.size}  |  bookmark at ${store.waCursor + 1}\n$next\n\nRecent activity:"
         logView.text = store.logText().ifEmpty { "(none yet)" }
