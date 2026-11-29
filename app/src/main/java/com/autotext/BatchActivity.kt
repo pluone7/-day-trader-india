@@ -18,6 +18,7 @@ class BatchActivity : Activity() {
     private lateinit var batch: EditText
     private lateinit var cc: EditText
     private lateinit var imgStatus: TextView
+    private lateinit var blockBtn: Button
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -55,6 +56,8 @@ class BatchActivity : Activity() {
         root.addView(button("2. Turn on 'AutoText WhatsApp Batch' accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        blockBtn = button("Blocklist (contacts never sent to)") { startActivity(Intent(this, BlocklistActivity::class.java)) }
+        root.addView(blockBtn)
         root.addView(button("Send next batch") { start() })
         root.addView(button("Stop") { WaBatchService.instance?.stopBatch() })
         root.addView(button("Reset bookmark to first contact") {
@@ -112,13 +115,14 @@ class BatchActivity : Activity() {
     override fun onPause() { super.onPause(); save() }
 
     private fun refresh() {
-        val list = ContactsRepo.load(this)
+        val list = ContactsRepo.loadAllowed(this)
         val next = if (list.isEmpty()) "no contacts loaded"
         else {
             val from = store.waCursor % list.size
             val n = minOf(store.waBatch, list.size)
             "next: " + (0 until n).joinToString(", ") { list[(from + it) % list.size].name.ifBlank { "?" } }
         }
+        blockBtn.text = "Blocklist (${store.blocked.size} blocked)"
         imgStatus.text = if (store.waImage.isNotEmpty()) "Image attached (message is used as its caption)" else "No image attached"
         status.text = "Accessibility service: " + (if (WaBatchService.instance != null) "ON" else "OFF") +
                 "\nContacts: ${list.size}  |  bookmark at ${store.waCursor + 1}\n$next\n\nRecent activity:"

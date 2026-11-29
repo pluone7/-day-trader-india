@@ -38,6 +38,10 @@ class Store(ctx: Context) {
         get() = p.getString("wa_img_mime", "image/*")!!
         set(v) = p.edit().putString("wa_img_mime", v).apply()
 
+    var blocked: Set<String>
+        get() = p.getStringSet("wa_blocked", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("wa_blocked", v.toSet()).apply()
+
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     fun key(n: String): String = n.filter { it.isDigit() }.takeLast(10)
 

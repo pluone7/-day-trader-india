@@ -34,6 +34,14 @@ object ContactsRepo {
         return out
     }
 
+    fun key(number: String): String = number.filter { it.isDigit() }.takeLast(10)
+
+    /** Contacts that are not on the blocklist. */
+    fun loadAllowed(c: Context): List<Contact> {
+        val b = Store(c).blocked
+        return load(c).filter { key(it.number) !in b }
+    }
+
     /** Digits only, with country code, as wa.me expects. */
     fun normalize(number: String, countryCode: String): String {
         val digits = number.filter { it.isDigit() }

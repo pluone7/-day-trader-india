@@ -41,7 +41,7 @@ class WaBatchService : AccessibilityService() {
 
     private suspend fun runBatch() {
         val s = Store(this)
-        val contacts = ContactsRepo.load(this)
+        val contacts = ContactsRepo.loadAllowed(this)
         if (contacts.isEmpty()) { s.log("Batch: no contacts (grant contacts permission)"); return }
         val n = minOf(s.waBatch, contacts.size)
         s.log("Batch started: next $n contacts")
