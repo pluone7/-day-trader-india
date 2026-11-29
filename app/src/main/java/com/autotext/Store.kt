@@ -42,6 +42,25 @@ class Store(ctx: Context) {
         get() = p.getStringSet("wa_blocked", emptySet())!!.toSet()
         set(v) = p.edit().putStringSet("wa_blocked", v.toSet()).apply()
 
+    // Auto-reply (WhatsApp) settings
+    var arCalls: Boolean
+        get() = p.getBoolean("ar_calls", false)
+        set(v) = p.edit().putBoolean("ar_calls", v).apply()
+    var arMsgs: Boolean
+        get() = p.getBoolean("ar_msgs", false)
+        set(v) = p.edit().putBoolean("ar_msgs", v).apply()
+    var arMsg: String
+        get() = p.getString("ar_msg", "Hi, I'll get back to you soon.")!!
+        set(v) = p.edit().putString("ar_msg", v).apply()
+    var arImage: String
+        get() = p.getString("ar_img", "")!!
+        set(v) = p.edit().putString("ar_img", v).apply()
+    var arImageMime: String
+        get() = p.getString("ar_img_mime", "image/*")!!
+        set(v) = p.edit().putString("ar_img_mime", v).apply()
+    fun arSentToday(n: String): Boolean = p.getString("ar_" + key(n), "") == today()
+    fun markArSent(n: String) = p.edit().putString("ar_" + key(n), today()).apply()
+
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     fun key(n: String): String = n.filter { it.isDigit() }.takeLast(10)
 

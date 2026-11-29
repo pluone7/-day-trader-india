@@ -14,7 +14,8 @@ class PhoneStateReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
         if (i.getStringExtra(TelephonyManager.EXTRA_STATE) != TelephonyManager.EXTRA_STATE_IDLE) return
-        if (!Store(c).enabled) return
+        val st = Store(c)
+        if (!st.enabled && !st.arCalls) return
         val req = OneTimeWorkRequestBuilder<CallTextWorker>()
             .setInitialDelay(8, TimeUnit.SECONDS) // let Android write the call log entry first
             .build()

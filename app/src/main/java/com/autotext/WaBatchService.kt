@@ -3,26 +3,33 @@ package com.autotext
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
-import java.io.File
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
 import kotlin.random.Random
 
 /**
- * Sends the WhatsApp batch. Accessibility services may start activities from the background,
- * so the whole loop lives here and keeps working after the app screen is closed.
+ * Drives WhatsApp for the batch send and for auto-replies. Accessibility services may start
+ * activities from the background, so this keeps working after the app screen is closed.
  */
 class WaBatchService : AccessibilityService() {
     companion object {
         @Volatile var instance: WaBatchService? = null
         val running: Boolean get() = instance?.job?.isActive == true
         private val PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+        fun canAutoReply(s: Store, number: String): Boolean =
+            ContactsRepo.key(number) !in s.blocked && !s.arSentToday(number)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
+    private val mutex = Mutex() // only one WhatsApp session on screen at a time
+    private val pending = HashSet<String>()
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
@@ -34,22 +41,42 @@ class WaBatchService : AccessibilityService() {
 
     fun startBatch() {
         if (job?.isActive == true) return
-        job = scope.launch { runBatch() }
+        job = scope.launch { mutex.withLock { runBatch() } }
     }
 
     fun stopBatch() { job?.cancel() }
+
+    /** Send the saved auto-reply (text + optional image) to this number, at most once per day. */
+    fun autoReply(number: String) {
+        val s = Store(this)
+        val k = ContactsRepo.key(number)
+        if (!canAutoReply(s, number) || !pending.add(k)) return
+        scope.launch {
+            try {
+                mutex.withLock {
+                    val img = s.arImage.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it) }
+                    if (s.arMsg.isBlank() && img == null) return@withLock
+                    val ok = sendTo(number, s.arMsg, img, s.arImageMime, s)
+                    if (ok) s.markArSent(number)
+                    s.log((if (ok) "Auto-reply sent to " else "Auto-reply FAILED (screen locked / no WhatsApp?) for ") + number)
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            } finally { pending.remove(k) }
+        }
+    }
 
     private suspend fun runBatch() {
         val s = Store(this)
         val contacts = ContactsRepo.loadAllowed(this)
         if (contacts.isEmpty()) { s.log("Batch: no contacts (grant contacts permission)"); return }
         val n = minOf(s.waBatch, contacts.size)
+        val img = s.waImage.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it) }
         s.log("Batch started: next $n contacts")
         try {
             for (i in 0 until n) {
                 val idx = s.waCursor % contacts.size
                 val c = contacts[idx]
-                val ok = sendTo(c, s)
+                val ok = sendTo(c.number, s.waMsg, img, s.waImageMime, s)
                 s.waCursor = (idx + 1) % contacts.size
                 s.log((if (ok) "Sent to " else "Skipped (no WhatsApp/failed) ") + c.name.ifBlank { c.number })
                 if (i < n - 1) {
@@ -67,9 +94,8 @@ class WaBatchService : AccessibilityService() {
         }
     }
 
-    private suspend fun sendTo(c: Contact, s: Store): Boolean {
-        val num = ContactsRepo.normalize(c.number, s.countryCode)
-        val img = s.waImage.takeIf { it.isNotEmpty() && File(it).exists() }?.let { File(it) }
+    private suspend fun sendTo(raw: String, text: String, img: File?, mime: String, s: Store): Boolean {
+        val num = ContactsRepo.normalize(raw, s.countryCode)
         var launched = false
         for (pkg in PACKAGES) {
             try {
@@ -77,15 +103,15 @@ class WaBatchService : AccessibilityService() {
                     // Image + caption straight into this contact's chat.
                     val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", img)
                     Intent(Intent.ACTION_SEND).apply {
-                        type = s.waImageMime
+                        type = mime
                         putExtra(Intent.EXTRA_STREAM, u)
-                        if (s.waMsg.isNotBlank()) putExtra(Intent.EXTRA_TEXT, s.waMsg)
+                        if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
                         putExtra("jid", "$num@s.whatsapp.net")
                         clipData = android.content.ClipData.newRawUri("", u)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                 } else {
-                    Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$num?text=" + Uri.encode(s.waMsg)))
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$num?text=" + Uri.encode(text)))
                 }
                 startActivity(intent.setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 launched = true; break
