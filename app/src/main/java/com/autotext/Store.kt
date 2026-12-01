@@ -61,6 +61,10 @@ class Store(ctx: Context) {
     fun arSentToday(n: String): Boolean = p.getString("ar_" + key(n), "") == today()
     fun markArSent(n: String) = p.edit().putString("ar_" + key(n), today()).apply()
 
+    var waGap: Boolean
+        get() = p.getBoolean("wa_gap", false)
+        set(v) = p.edit().putBoolean("wa_gap", v).apply()
+
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
     fun key(n: String): String = n.filter { it.isDigit() }.takeLast(10)
 

@@ -79,7 +79,7 @@ class WaBatchService : AccessibilityService() {
                 val ok = sendTo(c.number, s.waMsg, img, s.waImageMime, s)
                 s.waCursor = (idx + 1) % contacts.size
                 s.log((if (ok) "Sent to " else "Skipped (no WhatsApp/failed) ") + c.name.ifBlank { c.number })
-                if (i < n - 1) {
+                if (i < n - 1 && s.waGap) {
                     val gap = Random.nextLong(10_000, 50_001)
                     s.log("Waiting ${gap / 1000}s")
                     delay(gap)
@@ -118,15 +118,15 @@ class WaBatchService : AccessibilityService() {
             } catch (e: Exception) { /* try next package */ }
         }
         if (!launched) { s.log("WhatsApp not installed"); return false }
-        delay(if (img != null) 3000 else 2000)
+        delay(if (img != null) 1500 else 1000)
         val deadline = System.currentTimeMillis() + 15_000
         while (System.currentTimeMillis() < deadline) {
             val btn = findSend()
             if (btn != null) {
-                delay(800) // let the chat finish loading
-                if (clickNode(btn)) { delay(if (img != null) 4000 else 1500); return true }
+                delay(300)
+                if (clickNode(btn)) { delay(if (img != null) 2500 else 800); return true }
             }
-            delay(600)
+            delay(300)
         }
         performGlobalAction(GLOBAL_ACTION_BACK) // closes the "invalid number" dialog / chat
         delay(500)

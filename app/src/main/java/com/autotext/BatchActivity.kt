@@ -19,6 +19,7 @@ class BatchActivity : Activity() {
     private lateinit var cc: EditText
     private lateinit var imgStatus: TextView
     private lateinit var blockBtn: Button
+    private lateinit var gapSwitch: Switch
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -50,7 +51,11 @@ class BatchActivity : Activity() {
         root.addView(TextView(this).apply { text = "Default country code (for numbers saved without +):" })
         cc = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(store.countryCode) }
         root.addView(cc)
-        root.addView(TextView(this).apply { text = "Gap between contacts: random 10-50 seconds." })
+        gapSwitch = Switch(this).apply {
+            text = "Wait a random 10-50 s between contacts (safer)"; isChecked = store.waGap
+            setOnCheckedChangeListener { _, on -> store.waGap = on }
+        }
+        root.addView(gapSwitch)
 
         root.addView(button("1. Allow contacts") { requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 2) })
         root.addView(button("2. Turn on 'AutoText WhatsApp Batch' accessibility") {
