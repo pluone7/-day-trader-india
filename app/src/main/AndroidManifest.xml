@@ -34,6 +34,7 @@
                 <action android:name="android.service.notification.NotificationListenerService"/>
             </intent-filter>
         </service>
+        <activity android:name=".StartPointActivity" android:exported="false"/>
         <activity android:name=".BlocklistActivity" android:exported="false"/>
         <activity android:name=".BatchActivity" android:exported="false"/>
         <service

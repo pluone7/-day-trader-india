@@ -65,6 +65,7 @@ class BatchActivity : Activity() {
         root.addView(blockBtn)
         root.addView(button("Send next batch") { start() })
         root.addView(button("Stop") { WaBatchService.instance?.stopBatch() })
+        root.addView(button("Choose starting contact") { startActivity(Intent(this, StartPointActivity::class.java)) })
         root.addView(button("Reset bookmark to first contact") {
             store.waCursor = 0; refresh()
         })
