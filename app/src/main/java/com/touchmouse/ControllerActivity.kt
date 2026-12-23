@@ -164,7 +164,8 @@ class ControllerActivity : Activity() {
         col.addView(Ui.gap(this, 6f))
 
         shortsBtn = Ui.button(this, "Reels / Shorts mode") { setShorts(!shortsOn) }
-        col.addView(shortsBtn, LinearLayout.LayoutParams(-1, Ui.dp(this, 46f)))
+        val gameBtn = Ui.button(this, "Game pad (BGMI)", "#7A3A2E") { openGamepad() }
+        col.addView(Ui.row(this, shortsBtn, gameBtn), LinearLayout.LayoutParams(-1, Ui.dp(this, 46f)))
         col.addView(Ui.gap(this, 6f))
         col.addView(Ui.row(this,
             Ui.button(this, "Back") { transport?.key(Key.BACK) },
@@ -215,6 +216,14 @@ class ControllerActivity : Activity() {
     }
 
     private fun speedOf(p: Int): Float = 0.4f + p * 0.1f
+
+    private fun openGamepad() {
+        if (wifi == null) {
+            status.text = "The game pad needs Wi-Fi mode: pick Wi-Fi, tap Connect, then open the game pad."
+            return
+        }
+        startActivity(Intent(this, GamepadActivity::class.java))
+    }
 
     // ---------------- Reels / Shorts ----------------
 
@@ -292,7 +301,7 @@ class ControllerActivity : Activity() {
     }
 
     private fun disconnectAll() {
-        wifi?.close(); wifi = null
+        wifi?.close(); wifi = null; Link.wifi = null
         if (Build.VERSION.SDK_INT >= 28 && transport is BtHid.BtTransport) BtHid.disconnect()
         transport = null; pad.transport = null
     }
@@ -449,7 +458,7 @@ class ControllerActivity : Activity() {
                     ans == "BADPIN" -> { w.close(); status.text = "Wrong PIN. Check the PIN on the other phone." }
                     else -> {
                         wifi?.close()
-                        wifi = w; transport = w; pad.transport = w
+                        wifi = w; transport = w; pad.transport = w; Link.wifi = w
                         Prefs.putStr(this, "wifi_ip", ip); Prefs.putStr(this, "wifi_pin", pin)
                         val name = ans.split("|").getOrNull(1) ?: ip
                         status.text = "Connected to $name by Wi-Fi"
@@ -493,6 +502,7 @@ class ControllerActivity : Activity() {
         alive = false
         keepAlive?.interrupt()
         wifi?.close()
+        if (Link.wifi === wifi) Link.wifi = null
         if (Build.VERSION.SDK_INT >= 28 && isFinishing) { BtHid.listener = null; BtHid.stop() }
         super.onDestroy()
     }

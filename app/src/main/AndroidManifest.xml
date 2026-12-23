@@ -26,6 +26,9 @@
         <activity android:name=".ControllerActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" android:screenOrientation="portrait" />
         <activity android:name=".ReceiverActivity" android:exported="false" />
+        <activity android:name=".GamepadActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
         <service android:name=".MouseAccessibilityService"
             android:label="@string/service_name"

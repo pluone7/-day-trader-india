@@ -8,6 +8,9 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 
 /** Talks to the TouchMouse receiver (accessibility service) on the other phone over UDP. */
+/** The Wi-Fi link in use, shared with the game-pad screen. */
+object Link { @Volatile var wifi: WifiTransport? = null }
+
 class WifiTransport(val target: InetAddress, private val pin: String) : Transport {
     override val label = "Wi-Fi"
     private val sock = DatagramSocket()
@@ -75,6 +78,9 @@ class WifiTransport(val target: InetAddress, private val pin: String) : Transpor
     }
 
     override fun reel(a: Reel) { send("R " + a.name) }
+
+    /** Game-pad command for the receiver (see MouseAccessibilityService.game). */
+    fun game(cmd: String) { send("G $cmd") }
 
     /** Ask the receiver to swipe to the next Reel/Short by itself when a video ends. */
     fun autoEnd(on: Boolean) { send(if (on) "A 1" else "A 0") }

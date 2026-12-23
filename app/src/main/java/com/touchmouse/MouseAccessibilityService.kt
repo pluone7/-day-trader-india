@@ -88,6 +88,7 @@ class MouseAccessibilityService : AccessibilityService() {
         try { mlock?.release() } catch (_: Exception) { }
         cursor?.let { try { wm.removeView(it) } catch (_: Exception) { } }
         cursor = null
+        closeEditor()
         super.onDestroy()
     }
 
@@ -214,6 +215,7 @@ class MouseAccessibilityService : AccessibilityService() {
             }
             "K" -> { val k = parts.getOrNull(1) ?: ""; main.post { key(k) } }
             "R" -> { val a = parts.getOrNull(1) ?: ""; main.post { reel(a) } }
+            "G" -> { val p = parts; main.post { game(p) } }
             "A" -> { val on = parts.getOrNull(1) == "1"; Prefs.putBool(this, "auto_end", on); main.post { newVideo() } }
         }
     }
@@ -348,6 +350,201 @@ class MouseAccessibilityService : AccessibilityService() {
             else -> return
         }
         try { dispatchGesture(g.build(), null, null) } catch (_: Exception) { }
+    }
+
+    // ---------------- game pad (several fingers at once) ----------------
+
+    /** Keeps several virtual fingers down at once; every ~30 ms all of them move together in one gesture. */
+    private inner class MultiTouch {
+        inner class F(var x: Float, var y: Float) {
+            var lastX = x
+            var lastY = y
+            var stroke: GestureDescription.StrokeDescription? = null
+            var wantUp = false
+        }
+        val fingers = LinkedHashMap<Int, F>()
+        private val pending = LinkedHashMap<Int, F>()
+        private var busy = false
+        private val dur = 30L
+
+        private val cb = object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { busy = false; if (fingers.isNotEmpty() || pending.isNotEmpty()) tick() }
+            override fun onCancelled(gestureDescription: GestureDescription?) { busy = false; fingers.clear(); pending.clear() }
+        }
+
+        fun has(id: Int) = pending.containsKey(id) || (fingers[id]?.let { !it.wantUp } ?: false)
+
+        fun down(id: Int, x: Float, y: Float) {
+            val f = fingers[id]
+            when {
+                f == null -> fingers[id] = F(x, y)
+                f.wantUp -> pending[id] = F(x, y) // still lifting: press again right after
+                else -> { f.x = x; f.y = y }
+            }
+            kick()
+        }
+
+        fun move(id: Int, x: Float, y: Float) {
+            val f = pending[id] ?: fingers[id]
+            f?.let { it.x = x; it.y = y }; kick()
+        }
+        fun up(id: Int) {
+            val p = pending[id]
+            if (p != null) p.wantUp = true else fingers[id]?.wantUp = true
+            kick()
+        }
+        fun clear() { fingers.clear(); pending.clear() }
+
+        private fun kick() { if (!busy) tick() }
+
+        private fun tick() {
+            val iter = pending.entries.iterator()
+            while (iter.hasNext()) { val e = iter.next(); if (!fingers.containsKey(e.key)) { fingers[e.key] = e.value; iter.remove() } }
+            if (fingers.isEmpty()) return
+            val b = GestureDescription.Builder()
+            val done = ArrayList<Int>()
+            for ((id, f) in fingers) {
+                val path = line(f.lastX, f.lastY, f.x, f.y)
+                val prev = f.stroke
+                val st = try {
+                    if (prev == null) GestureDescription.StrokeDescription(path, 0, dur, !f.wantUp)
+                    else prev.continueStroke(path, 0, dur, !f.wantUp)
+                } catch (_: Exception) { null }
+                if (st == null) { done.add(id); continue }
+                f.lastX = f.x; f.lastY = f.y; f.stroke = st
+                b.addStroke(st)
+                if (f.wantUp) done.add(id)
+            }
+            for (id in done) fingers.remove(id)
+            busy = true
+            val ok = try { dispatchGesture(b.build(), cb, main) } catch (_: Exception) { false }
+            if (!ok) { busy = false; fingers.clear() }
+        }
+    }
+
+    private val mt = MultiTouch()
+    private val ID_JOY = 1
+    private val ID_LOOK = 2
+    private var lookX = 0f
+    private var lookY = 0f
+
+    private fun gpX(id: String) = GameLayout.get(this, id).first * sw
+    private fun gpY(id: String) = GameLayout.get(this, id).second * sh
+
+    private fun game(p: List<String>) {
+        readScreen()
+        cursor?.alpha = 0f
+        main.removeCallbacks(dim)
+        when (p.getOrNull(1)) {
+            "J" -> {
+                val vx = (p.getOrNull(2)?.toFloatOrNull() ?: 0f).coerceIn(-1f, 1f)
+                val vy = (p.getOrNull(3)?.toFloatOrNull() ?: 0f).coerceIn(-1f, 1f)
+                val r = 0.12f * minOf(sw, sh)
+                val cxj = gpX("joy"); val cyj = gpY("joy")
+                if (!mt.has(ID_JOY)) mt.down(ID_JOY, cxj, cyj)
+                mt.move(ID_JOY, cxj + vx * r, cyj + vy * r)
+            }
+            "J0" -> mt.up(ID_JOY)
+            "L" -> {
+                val dx = p.getOrNull(2)?.toFloatOrNull() ?: 0f
+                val dy = p.getOrNull(3)?.toFloatOrNull() ?: 0f
+                if (!mt.has(ID_LOOK)) {
+                    lookX = gpX("look"); lookY = gpY("look")
+                    mt.down(ID_LOOK, lookX, lookY)
+                }
+                lookX += dx; lookY += dy
+                val out = lookX < sw * 0.36f || lookX > sw * 0.985f || lookY < sh * 0.04f || lookY > sh * 0.96f
+                if (out) mt.up(ID_LOOK) // lift and grab again from the start spot on the next move
+                else mt.move(ID_LOOK, lookX, lookY)
+            }
+            "L0" -> mt.up(ID_LOOK)
+            "B" -> {
+                val name = p.getOrNull(2) ?: return
+                if (GameLayout.CONTROLS.none { it.id == name }) return
+                val id = GameLayout.idOf(name)
+                if (p.getOrNull(3) == "1") mt.down(id, gpX(name), gpY(name)) else mt.up(id)
+            }
+            "OFF" -> { mt.up(ID_JOY); mt.up(ID_LOOK); for (c in GameLayout.CONTROLS) mt.up(GameLayout.idOf(c.id)) }
+            "EDIT" -> openEditor()
+        }
+    }
+
+    // Layout editor: drag the labels onto the game's own buttons, on this phone, with the game open.
+    private var editor: View? = null
+
+    private fun openEditor() {
+        if (editor != null) return
+        readScreen()
+        val ctx = this
+        val dp = density
+        val root = android.widget.FrameLayout(ctx).apply { setBackgroundColor(Color.parseColor("#44000000")) }
+        val spots = HashMap<String, Pair<Float, Float>>()
+        for (c in GameLayout.CONTROLS) {
+            val (fx, fy) = GameLayout.get(ctx, c.id)
+            spots[c.id] = fx to fy
+            val size = ((if (c.id == "joy") 96 else 58) * dp).toInt()
+            val tv = android.widget.TextView(ctx).apply {
+                text = c.label
+                setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.parseColor(if (c.id == "joy" || c.id == "look") "#AA3D7BD9" else "#AAD94A3D"))
+                    setStroke((2 * dp).toInt(), Color.WHITE)
+                }
+            }
+            val lpc = android.widget.FrameLayout.LayoutParams(size, size)
+            lpc.leftMargin = (fx * sw - size / 2f).toInt(); lpc.topMargin = (fy * sh - size / 2f).toInt()
+            root.addView(tv, lpc)
+            var offX = 0f; var offY = 0f
+            tv.setOnTouchListener { v, e ->
+                val l = v.layoutParams as android.widget.FrameLayout.LayoutParams
+                when (e.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { offX = e.rawX - l.leftMargin; offY = e.rawY - l.topMargin }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        l.leftMargin = (e.rawX - offX).toInt(); l.topMargin = (e.rawY - offY).toInt()
+                        v.layoutParams = l
+                        spots[c.id] = ((l.leftMargin + size / 2f) / sw) to ((l.topMargin + size / 2f) / sh)
+                    }
+                }
+                true
+            }
+        }
+        val bar = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#DD10161F"))
+            val pad = (6 * dp).toInt(); setPadding(pad, pad, pad, pad)
+        }
+        fun barBtn(t: String, f: () -> Unit) = android.widget.Button(ctx).apply {
+            text = t; isAllCaps = false; setOnClickListener { f() }
+        }
+        bar.addView(android.widget.TextView(ctx).apply {
+            text = "Drag each circle onto the game's button  "; setTextColor(Color.WHITE); textSize = 13f
+        })
+        bar.addView(barBtn("Save") {
+            for ((k, v) in spots) GameLayout.put(ctx, k, v.first, v.second)
+            closeEditor()
+        })
+        bar.addView(barBtn("Defaults") { GameLayout.reset(ctx); closeEditor(); openEditor() })
+        bar.addView(barBtn("Cancel") { closeEditor() })
+        root.addView(bar, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        params.gravity = Gravity.TOP or Gravity.START
+        if (Build.VERSION.SDK_INT >= 30) params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        else if (Build.VERSION.SDK_INT >= 28) params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        try { wm.addView(root, params); editor = root } catch (_: Exception) { }
+    }
+
+    private fun closeEditor() {
+        editor?.let { try { wm.removeView(it) } catch (_: Exception) { } }
+        editor = null
     }
 
     // ---------------- next video when the current one ends ----------------
