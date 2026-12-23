@@ -30,6 +30,14 @@ import java.net.InetAddress
 @SuppressLint("MissingPermission", "ClickableViewAccessibility", "SetTextI18n")
 class ControllerActivity : Activity() {
     private lateinit var pad: TouchpadView
+    private lateinit var shorts: ShortsPadView
+    private lateinit var padArea: View
+    private lateinit var shortsArea: View
+    private lateinit var shortsBtn: Button
+    private lateinit var autoBox: CheckBox
+    private var shortsOn = false
+    private var autoSecs = 15
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var btMode: Button
     private lateinit var wifiMode: Button
@@ -83,14 +91,65 @@ class ControllerActivity : Activity() {
             override fun onStopTrackingTouch(s: SeekBar) {}
         })
         rev.setOnCheckedChangeListener { _, c -> pad.reverseScroll = c; Prefs.putBool(this, "rev", c) }
-        col.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f))
-        col.addView(Ui.gap(this, 8f))
-
+        // Touchpad area: pad + mouse buttons
+        val padBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        padBox.addView(pad, LinearLayout.LayoutParams(-1, 0, 1f))
+        padBox.addView(Ui.gap(this, 8f))
         val left = holdButton("Left", Transport.LEFT)
         val right = holdButton("Right", Transport.RIGHT)
-        col.addView(Ui.row(this, left, right), LinearLayout.LayoutParams(-1, Ui.dp(this, 58f)))
+        padBox.addView(Ui.row(this, left, right), LinearLayout.LayoutParams(-1, Ui.dp(this, 58f)))
+        padArea = padBox
+
+        // Reels / Shorts area
+        shorts = ShortsPadView(this)
+        shorts.onReel = { r -> sendReel(r) }
+        val shortsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        shortsBox.addView(shorts, LinearLayout.LayoutParams(-1, 0, 1f))
+        shortsBox.addView(Ui.gap(this, 8f))
+        shortsBox.addView(Ui.row(this,
+            Ui.button(this, "▲ Next", "#5A2E7A") { sendReel(Reel.NEXT) },
+            Ui.button(this, "▼ Previous") { sendReel(Reel.PREV) }
+        ), LinearLayout.LayoutParams(-1, Ui.dp(this, 58f)))
+        shortsBox.addView(Ui.gap(this, 6f))
+        shortsBox.addView(Ui.row(this,
+            Ui.button(this, "♥ Like") { sendReel(Reel.LIKE) },
+            Ui.button(this, "⏯ Pause") { sendReel(Reel.PAUSE) }
+        ))
+        shortsBox.addView(Ui.gap(this, 6f))
+        autoSecs = Prefs.int(this, "auto_secs", 15)
+        val autoLabel = Ui.text(this, "", 13f)
+        autoBox = CheckBox(this).apply {
+            setTextColor(Color.parseColor("#C9D4E0")); textSize = 13f
+            text = "Auto next"
+        }
+        val autoSeek = SeekBar(this).apply { max = 57; progress = autoSecs - 3 }
+        fun labelAuto() { autoLabel.text = "every ${autoSecs}s" }
+        labelAuto()
+        autoSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                autoSecs = p + 3; Prefs.putInt(this@ControllerActivity, "auto_secs", autoSecs); labelAuto()
+                if (autoBox.isChecked) restartAuto()
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) {}
+        })
+        autoBox.setOnCheckedChangeListener { _, c -> if (c) restartAuto() else stopAuto() }
+        shortsBox.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(autoBox)
+            addView(autoSeek, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(autoLabel)
+        })
+        shortsArea = shortsBox
+        shortsArea.visibility = View.GONE
+
+        col.addView(padArea, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(shortsArea, LinearLayout.LayoutParams(-1, 0, 1f))
         col.addView(Ui.gap(this, 6f))
 
+        shortsBtn = Ui.button(this, "Reels / Shorts mode") { setShorts(!shortsOn) }
+        col.addView(shortsBtn, LinearLayout.LayoutParams(-1, Ui.dp(this, 46f)))
+        col.addView(Ui.gap(this, 6f))
         col.addView(Ui.row(this,
             Ui.button(this, "Back") { transport?.key(Key.BACK) },
             Ui.button(this, "Home") { transport?.key(Key.HOME) },
@@ -140,6 +199,43 @@ class ControllerActivity : Activity() {
     }
 
     private fun speedOf(p: Int): Float = 0.4f + p * 0.1f
+
+    // ---------------- Reels / Shorts ----------------
+
+    private fun sendReel(r: Reel) {
+        val t = transport
+        if (t == null) { status.text = "Not connected yet. Tap Connect first."; return }
+        t.reel(r)
+        if (r == Reel.NEXT || r == Reel.PREV) { if (autoBox.isChecked) restartAuto() }
+    }
+
+    private fun setShorts(on: Boolean) {
+        shortsOn = on
+        padArea.visibility = if (on) View.GONE else View.VISIBLE
+        shortsArea.visibility = if (on) View.VISIBLE else View.GONE
+        shortsBtn.text = if (on) "Back to touchpad" else "Reels / Shorts mode"
+        shortsBtn.background = Ui.rounded(if (on) "#5A2E7A" else Ui.CARD, Ui.dp(this, 12f).toFloat())
+        if (!on) { autoBox.isChecked = false; stopAuto() }
+        if (on && mode == "bt") status.text = "Bluetooth: first move the pointer onto the video with the touchpad, then use these controls."
+    }
+
+    private val autoTick = object : Runnable {
+        override fun run() {
+            transport?.reel(Reel.NEXT)
+            ui.postDelayed(this, autoSecs * 1000L)
+        }
+    }
+
+    private fun restartAuto() {
+        ui.removeCallbacks(autoTick)
+        ui.postDelayed(autoTick, autoSecs * 1000L)
+        shorts.autoLine = "Auto next is on: every ${autoSecs}s"
+    }
+
+    private fun stopAuto() {
+        ui.removeCallbacks(autoTick)
+        shorts.autoLine = ""
+    }
 
     private fun holdButton(label: String, btn: Int): Button {
         val b = Ui.button(this, label)
@@ -376,6 +472,7 @@ class ControllerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacks(autoTick)
         alive = false
         keepAlive?.interrupt()
         wifi?.close()

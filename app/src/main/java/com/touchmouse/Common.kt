@@ -66,6 +66,9 @@ object NetUtil {
 
 enum class Key { BACK, HOME, RECENTS, NOTIFICATIONS, BACKSPACE, ENTER }
 
+/** Short-video actions for Instagram Reels and YouTube Shorts. */
+enum class Reel { NEXT, PREV, LIKE, PAUSE }
+
 /** What the touchpad drives: a Bluetooth mouse link or a Wi-Fi link to the receiver app. */
 interface Transport {
     val label: String
@@ -78,6 +81,7 @@ interface Transport {
     fun click(button: Int)
     fun typeText(text: String)
     fun key(k: Key)
+    fun reel(a: Reel)
     fun close()
 
     companion object {

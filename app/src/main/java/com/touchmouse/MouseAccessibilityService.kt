@@ -196,6 +196,7 @@ class MouseAccessibilityService : AccessibilityService() {
                 main.post { typeText(t) }
             }
             "K" -> { val k = parts.getOrNull(1) ?: ""; main.post { key(k) } }
+            "R" -> { val a = parts.getOrNull(1) ?: ""; main.post { reel(a) } }
         }
     }
 
@@ -307,6 +308,27 @@ class MouseAccessibilityService : AccessibilityService() {
         if (nearEdge) finger.release()
         main.removeCallbacks(scrollIdle)
         main.postDelayed(scrollIdle, 160)
+    }
+
+    // ---------------- Reels / Shorts ----------------
+
+    private fun reel(a: String) {
+        readScreen()
+        if (finger.active) finger.reset()
+        val x = sw / 2f
+        val mid = sh * 0.5f
+        val g = GestureDescription.Builder()
+        when (a) {
+            "NEXT" -> g.addStroke(GestureDescription.StrokeDescription(line(x, sh * 0.72f, x, sh * 0.26f), 0, 220))
+            "PREV" -> g.addStroke(GestureDescription.StrokeDescription(line(x, sh * 0.28f, x, sh * 0.74f), 0, 220))
+            "PAUSE" -> g.addStroke(GestureDescription.StrokeDescription(line(x, mid, x, mid), 0, 40))
+            "LIKE" -> {
+                g.addStroke(GestureDescription.StrokeDescription(line(x, mid, x, mid), 0, 40))
+                g.addStroke(GestureDescription.StrokeDescription(line(x, mid, x, mid), 130, 40))
+            }
+            else -> return
+        }
+        try { dispatchGesture(g.build(), null, null) } catch (_: Exception) { }
     }
 
     // ---------------- typing and keys ----------------

@@ -74,6 +74,8 @@ class WifiTransport(val target: InetAddress, private val pin: String) : Transpor
         })
     }
 
+    override fun reel(a: Reel) { send("R " + a.name) }
+
     override fun close() {
         closed = true
         exec.execute { try { sock.close() } catch (_: Exception) { } }

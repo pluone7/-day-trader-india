@@ -303,6 +303,33 @@ object BtHid {
             }
         }
 
+        /**
+         * Reels/Shorts over Bluetooth: a quick mouse drag at the pointer (put the pointer on the video first),
+         * then the pointer is moved back to where it was.
+         */
+        override fun reel(a: Reel) {
+            textExec.execute {
+                when (a) {
+                    Reel.NEXT -> swipe(-1)
+                    Reel.PREV -> swipe(1)
+                    Reel.PAUSE -> { sendMouse(1, 0, 0, 0, 0); Thread.sleep(30); sendMouse(0, 0, 0, 0, 0) }
+                    Reel.LIKE -> {
+                        sendMouse(1, 0, 0, 0, 0); Thread.sleep(30); sendMouse(0, 0, 0, 0, 0)
+                        Thread.sleep(80)
+                        sendMouse(1, 0, 0, 0, 0); Thread.sleep(30); sendMouse(0, 0, 0, 0, 0)
+                    }
+                }
+            }
+        }
+
+        private fun swipe(dir: Int) {
+            sendMouse(1, 0, 0, 0, 0); Thread.sleep(25)
+            repeat(14) { sendMouse(1, 0, dir * 45, 0, 0); Thread.sleep(8) }
+            sendMouse(0, 0, 0, 0, 0)
+            Thread.sleep(200)
+            repeat(14) { sendMouse(0, 0, -dir * 45, 0, 0); Thread.sleep(8) }
+        }
+
         override fun close() { buttons = 0 }
     }
 }
