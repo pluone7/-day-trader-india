@@ -48,6 +48,17 @@ class ReceiverActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, Ui.dp(this, 50f)))
         col.addView(Ui.gap(this, 20f))
 
+        col.addView(android.widget.CheckBox(this).apply {
+            text = "Next Reel or Short when a video ends (Instagram and YouTube)"
+            setTextColor(Color.parseColor("#FFFFFF")); textSize = 15f
+            isChecked = Prefs.bool(this@ReceiverActivity, "auto_end")
+            setOnCheckedChangeListener { _, c -> Prefs.putBool(this@ReceiverActivity, "auto_end", c) }
+        })
+        col.addView(Ui.text(this,
+            "Works while the receiver is on, even without the touchpad phone. It notices the end when the video's progress bar " +
+            "finishes or when the video loops back to its start (Android 11 and newer).", 13f, "#8A9BB0"))
+        col.addView(Ui.gap(this, 20f))
+
         col.addView(Ui.text(this, "PIN to type on the touchpad phone", 14f))
         pin = Ui.text(this, "", 40f, "#FFFFFF")
         col.addView(pin)

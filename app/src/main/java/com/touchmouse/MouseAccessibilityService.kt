@@ -3,6 +3,7 @@ package com.touchmouse
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -16,6 +17,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Base64
 import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -60,13 +62,28 @@ class MouseAccessibilityService : AccessibilityService() {
                 .createMulticastLock("touchmouse").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) { }
         startServer()
+        main.postDelayed(endWatch, 1000)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        val pkg = e.packageName?.toString() ?: return
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (pkg != lastPkg) { lastPkg = pkg; newVideo() }
+            return
+        }
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && pkg in VIDEO_APPS) {
+            // A new Reel/Short came up (by us or by hand): watch it from the beginning.
+            val cls = e.className?.toString() ?: ""
+            val pager = cls.contains("RecyclerView") || cls.contains("ViewPager")
+            if (pager && e.fromIndex >= 0 && e.fromIndex != lastIndex) { lastIndex = e.fromIndex; newVideo() }
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onDestroy() {
         running = false
+        main.removeCallbacks(endWatch)
         try { sock?.close() } catch (_: Exception) { }
         try { mlock?.release() } catch (_: Exception) { }
         cursor?.let { try { wm.removeView(it) } catch (_: Exception) { } }
@@ -197,6 +214,7 @@ class MouseAccessibilityService : AccessibilityService() {
             }
             "K" -> { val k = parts.getOrNull(1) ?: ""; main.post { key(k) } }
             "R" -> { val a = parts.getOrNull(1) ?: ""; main.post { reel(a) } }
+            "A" -> { val on = parts.getOrNull(1) == "1"; Prefs.putBool(this, "auto_end", on); main.post { newVideo() } }
         }
     }
 
@@ -313,6 +331,7 @@ class MouseAccessibilityService : AccessibilityService() {
     // ---------------- Reels / Shorts ----------------
 
     private fun reel(a: String) {
+        if (a == "NEXT" || a == "PREV") newVideo()
         readScreen()
         if (finger.active) finger.reset()
         val x = sw / 2f
@@ -329,6 +348,127 @@ class MouseAccessibilityService : AccessibilityService() {
             else -> return
         }
         try { dispatchGesture(g.build(), null, null) } catch (_: Exception) { }
+    }
+
+    // ---------------- next video when the current one ends ----------------
+    // Two signals, whichever answers first:
+    // 1. A progress bar the app exposes to accessibility reaching the end or jumping back to the start.
+    // 2. (Android 11+) The picture coming back to how it looked in the first seconds: Reels and Shorts
+    //    loop to the start when they finish.
+
+    private val VIDEO_APPS = setOf("com.instagram.android", "com.google.android.youtube", "com.instagram.lite")
+    private var videoStart = 0L
+    private var lastPageChange = 0L
+    private var lastPkg = ""
+    private var lastIndex = -1
+    private val refs = ArrayList<IntArray>()
+    private var maxDiff = 0
+    private var lastProgress = -1f
+    private var shotBusy = false
+
+    private fun newVideo() {
+        videoStart = System.currentTimeMillis()
+        lastPageChange = videoStart
+        refs.clear(); maxDiff = 0; lastProgress = -1f
+    }
+
+    private val endWatch = object : Runnable {
+        override fun run() {
+            try { checkEnd() } catch (_: Exception) { }
+            main.postDelayed(this, 1000)
+        }
+    }
+
+    private fun goNext() {
+        reel("NEXT")
+    }
+
+    private fun checkEnd() {
+        if (!Prefs.bool(this, "auto_end")) return
+        if (finger.active) return
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
+        if (pkg !in VIDEO_APPS) { refs.clear(); return }
+        val age = System.currentTimeMillis() - videoStart
+        if (videoStart == 0L) { newVideo(); return }
+        if (age < 1500) return
+
+        // 1. progress bar
+        val p = findProgress(root)
+        if (p != null) {
+            val prev = lastProgress
+            lastProgress = p
+            if (age > 4000 && (p >= 0.985f || (prev > 0.6f && p < 0.15f))) { goNext(); return }
+        }
+
+        // 2. picture back at the start
+        if (Build.VERSION.SDK_INT >= 30 && !shotBusy) {
+            shotBusy = true
+            takeScreenshot(Display.DEFAULT_DISPLAY, { r -> main.post(r) }, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    var sig: IntArray? = null
+                    try {
+                        val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                        if (hw != null) { sig = signature(hw); hw.recycle() }
+                    } catch (_: Exception) { }
+                    try { result.hardwareBuffer.close() } catch (_: Exception) { }
+                    shotBusy = false
+                    sig?.let { onFrame(it, System.currentTimeMillis() - videoStart) }
+                }
+                override fun onFailure(errorCode: Int) { shotBusy = false }
+            })
+        }
+    }
+
+    /** Small grey picture of the middle of the screen (skips the top bar and the caption area). */
+    private fun signature(hw: Bitmap): IntArray {
+        val soft = hw.copy(Bitmap.Config.ARGB_8888, false)
+        val top = (soft.height * 0.14f).toInt()
+        val h = (soft.height * 0.56f).toInt()
+        val crop = Bitmap.createBitmap(soft, 0, top, soft.width, h)
+        val small = Bitmap.createScaledBitmap(crop, 18, 30, true)
+        val out = IntArray(18 * 30)
+        val px = IntArray(18 * 30)
+        small.getPixels(px, 0, 18, 0, 0, 18, 30)
+        for (i in px.indices) {
+            val c = px[i]
+            out[i] = (((c shr 16) and 255) * 3 + ((c shr 8) and 255) * 6 + (c and 255)) / 10
+        }
+        small.recycle(); crop.recycle(); soft.recycle()
+        return out
+    }
+
+    private fun diff(a: IntArray, b: IntArray): Int {
+        var s = 0L
+        for (i in a.indices) s += kotlin.math.abs(a[i] - b[i])
+        return (s / a.size).toInt()
+    }
+
+    private fun onFrame(sig: IntArray, age: Long) {
+        if (!Prefs.bool(this, "auto_end")) return
+        if (age < 1500) return
+        if (age < 4500) { if (refs.size < 3) refs.add(sig); return }
+        if (refs.isEmpty()) { refs.add(sig); return }
+        val d = refs.minOf { diff(it, sig) }
+        if (d > maxDiff) maxDiff = d
+        // The video moved on from its opening, and now looks like its opening again: it looped.
+        if (age > 6000 && maxDiff >= 16 && d <= maxOf(5, maxDiff / 4)) goNext()
+    }
+
+    private fun findProgress(root: AccessibilityNodeInfo): Float? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 400) {
+            val n = queue.removeFirst(); seen++
+            val ri = n.rangeInfo
+            if (ri != null && ri.max > ri.min && n.isVisibleToUser) {
+                val p = (ri.current - ri.min) / (ri.max - ri.min)
+                if (p in 0f..1.001f) return p
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { queue.add(it) }
+        }
+        return null
     }
 
     // ---------------- typing and keys ----------------

@@ -140,6 +140,22 @@ class ControllerActivity : Activity() {
             addView(autoSeek, LinearLayout.LayoutParams(0, -2, 1f))
             addView(autoLabel)
         })
+        val endBox = CheckBox(this).apply {
+            setTextColor(Color.parseColor("#C9D4E0")); textSize = 13f
+            text = "Next video when the current one ends (Wi-Fi)"
+            isChecked = Prefs.bool(this@ControllerActivity, "auto_end_ctl")
+        }
+        endBox.setOnCheckedChangeListener { b, c ->
+            Prefs.putBool(this, "auto_end_ctl", c)
+            val w = wifi
+            if (w == null) {
+                status.text = if (mode == "bt")
+                    "Next-at-end needs Wi-Fi mode (the other phone has to watch the video). You can also turn it on in the other phone's receiver screen."
+                else "Connect first, then tick this again."
+                if (w == null) b.isChecked = false
+            } else w.autoEnd(c)
+        }
+        shortsBox.addView(endBox)
         shortsArea = shortsBox
         shortsArea.visibility = View.GONE
 
@@ -438,6 +454,7 @@ class ControllerActivity : Activity() {
                         val name = ans.split("|").getOrNull(1) ?: ip
                         status.text = "Connected to $name by Wi-Fi"
                         startKeepAlive(name)
+                        if (Prefs.bool(this, "auto_end_ctl")) w.autoEnd(true)
                     }
                 }
             }

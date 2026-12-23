@@ -76,6 +76,9 @@ class WifiTransport(val target: InetAddress, private val pin: String) : Transpor
 
     override fun reel(a: Reel) { send("R " + a.name) }
 
+    /** Ask the receiver to swipe to the next Reel/Short by itself when a video ends. */
+    fun autoEnd(on: Boolean) { send(if (on) "A 1" else "A 0") }
+
     override fun close() {
         closed = true
         exec.execute { try { sock.close() } catch (_: Exception) { } }
