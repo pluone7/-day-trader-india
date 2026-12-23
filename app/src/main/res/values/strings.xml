@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TouchMouse</string>
+    <string name="service_name">TouchMouse receiver</string>
+    <string name="service_desc">Lets your other phone, running TouchMouse as a touchpad over Wi-Fi, move a cursor here and tap, swipe, scroll and type on this phone. It only listens on your local Wi-Fi or hotspot and only accepts the PIN shown in the app.</string>
+</resources>
