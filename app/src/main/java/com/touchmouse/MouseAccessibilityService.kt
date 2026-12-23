@@ -93,7 +93,7 @@ class MouseAccessibilityService : AccessibilityService() {
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 1.6f * density; strokeJoin = Paint.Join.ROUND
         }
-        var pressed = false
+        var down = false
             set(v) { field = v; invalidate() }
         override fun onDraw(c: Canvas) {
             val s = density
@@ -102,7 +102,7 @@ class MouseAccessibilityService : AccessibilityService() {
                 lineTo(10.5f * s, 24f * s); lineTo(13.5f * s, 22.6f * s); lineTo(10f * s, 15.3f * s)
                 lineTo(16.5f * s, 15.3f * s); close()
             }
-            fill.color = if (pressed) Color.parseColor("#7FB3FF") else Color.WHITE
+            fill.color = if (down) Color.parseColor("#7FB3FF") else Color.WHITE
             c.drawPath(p, fill); c.drawPath(p, edge)
         }
     }
@@ -205,8 +205,8 @@ class MouseAccessibilityService : AccessibilityService() {
         Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
 
     private fun flash() {
-        cursor?.pressed = true
-        main.postDelayed({ cursor?.pressed = false }, 150)
+        cursor?.down = true
+        main.postDelayed({ cursor?.down = false }, 150)
     }
 
     private fun tap() {
@@ -268,12 +268,12 @@ class MouseAccessibilityService : AccessibilityService() {
             if (end) {
                 stroke = null; active = false; ending = false
                 try { dispatchGesture(GestureDescription.Builder().addStroke(next).build(), null, null) } catch (_: Exception) { }
-                cursor?.pressed = false
+                cursor?.down = false
             } else send(next)
         }
 
         fun release() { if (active) ending = true }
-        fun reset() { active = false; ending = false; stroke = null; cursor?.pressed = false }
+        fun reset() { active = false; ending = false; stroke = null; cursor?.down = false }
     }
 
     private val finger = Finger()
@@ -281,7 +281,7 @@ class MouseAccessibilityService : AccessibilityService() {
     private fun dragStart() {
         if (finger.active) return
         fingerMode = MODE_DRAG
-        cursor?.pressed = true
+        cursor?.down = true
         finger.start(cx, cy)
     }
 
